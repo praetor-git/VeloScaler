@@ -5,6 +5,8 @@
 #include <d3d12.h>
 #include <d3dx/d3dx12.h>
 
+enum class Scaler : uint32_t;
+
 #define OS_NUM_OF_HEAPS 3
 
 class OS_Dx12 : public Shader_Dx12
@@ -32,6 +34,7 @@ class OS_Dx12 : public Shader_Dx12
     bool CanRender() const { return _init && _buffer != nullptr; }
 
     OS_Dx12(std::string InName, ID3D12Device* InDevice, float InRatio);
+    OS_Dx12(std::string InName, ID3D12Device* InDevice, bool InUpsample, Scaler InScaler);
 
     ~OS_Dx12();
 };

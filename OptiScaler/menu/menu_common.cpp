@@ -23,6 +23,7 @@
 #include <framegen/overlap/FGOverlapCore_Dx12.h>
 #include <framegen/overlap/FGOverlapPacer.h>
 #include <upscalers/nvngx/Nvngx_RR.h>
+#include <dlssnr/DlssNr.h>
 #include <framegen/reprojection/Reprojection_Dx12.h>
 #include <low_latency/input/camera_scan.h>
 #include <low_latency/input/ue_camera.h>
@@ -841,11 +842,14 @@ ScopedCard::~ScopedCard()
     }
     else if (_hasTitle)
     {
-        // Same half pixel offsets as AddRect. Top line goes through the middle of the title, with a gap for it
+        // Kestrel-style filled rounded card behind the crisp border
         const float r = style.ChildRounding;
         const float gap = style.ItemInnerSpacing.x;
         const ImVec2 a(_min.x + 0.5f, std::floor((_titleMin.y + _titleMax.y) * 0.5f) + 0.5f);
         const ImVec2 b(max.x - 0.49f, max.y - 0.49f);
+
+        const ImU32 cardFill = ImGui::GetColorU32(ImGuiCol_ChildBg);
+        drawList->AddRectFilled(a, b, cardFill, r);
 
         drawList->PathLineTo(ImVec2(_titleMax.x + gap, a.y));
         drawList->PathArcToFast(ImVec2(b.x - r, a.y + r), r, 9, 12);
@@ -857,6 +861,8 @@ ScopedCard::~ScopedCard()
     }
     else
     {
+        const ImU32 cardFill = ImGui::GetColorU32(ImGuiCol_ChildBg);
+        drawList->AddRectFilled(_min, max, cardFill, style.ChildRounding);
         drawList->AddRect(_min, max, borderColor, style.ChildRounding);
     }
 
@@ -1796,63 +1802,124 @@ static uint32_t GetPresetIndex(IFeature* feature, bool dlssd = false)
 // TODO: disable presets based on the detected DLSS version
 template <HasDefaultValue B> void MenuCommon::AddDLSSRenderPreset(std::string name, CustomOptional<uint32_t, B>* value)
 {
-    // clang-format off
-    static const std::vector<MenuOption<uint32_t>> presets = {
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_Default, "DEFAULT", 
-            "Whatever the game uses" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_A, "PRESET A",
-            "Intended for Performance/Balanced/Quality modes.\nAn older variant best suited to combat ghosting...\nRemoved on recent versions!" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_B, "PRESET B",
-            "Intended for Ultra Performance mode.\nSimilar to Preset A...\nRemoved on recent versions!" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_C, "PRESET C",
-            "Intended for Performance/Balanced/Quality modes.\nGenerally favors current frame information...\nRemoved on recent versions!" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_D, "PRESET D",
-            "Default preset for Performance/Balanced/Quality modes;\ngenerally favors image stability.\nRemoved on recent versions!" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_E, "PRESET E",
-            "DLSS 3.7+, a better D preset\nRemoved on recent versions!" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_F, "PRESET F",
-            "Default preset for Ultra Performance and DLAA modes\nRemoved on recent versions!" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_G, "PRESET G",
-            "Unused" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_H_Reserved, "PRESET H",
-            "Unused" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_I_Reserved, "PRESET I",
-            "Unused" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_J, "PRESET J",
-            "Similar to preset K. Preset J might exhibit slightly\nless ghosting...\n1st Gen Transformer" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_K, "PRESET K",
-            "Default preset for DLAA/Balanced/Quality modes...\n1st Gen Transformer" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_L, "PRESET L",
-            "Default for Ultra Perf mode\n2nd Gen Transformers" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_M, "PRESET M",
-            "Default for Perf mode\n2nd Gen Transformer" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_N, "PRESET N",
-            "Unused" },
-        { NVSDK_NGX_DLSS_Hint_Render_Preset_O, "PRESET O",
-            "Unused" },
-        { NV_PRESET_LATEST, "Latest",
-            "Latest supported by the dll" }
+    // Divided explicitly into Transformer (DLSS 4 / 4.5) and Legacy CNN (DLSS 2 / 3)
+    struct PresetItem
+    {
+        uint32_t val;
+        const char* label;
+        const char* tip;
+        bool header;
     };
-    // clang-format on
+    static const PresetItem items[] = {
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_Default, "Game Default (Auto)", "Whatever the game requests", false },
+        { 0, "--- Transformer (DLSS 4 / 4.5) ---", "", true },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_M, "Preset M  (2nd Gen · Perf)", "DLSS 4.5 2nd Gen Transformer — default for Performance", false },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_L, "Preset L  (2nd Gen · Ultra Perf)", "DLSS 4.5 2nd Gen Transformer — default for Ultra Performance", false },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_K, "Preset K  (1st Gen · Quality/DLAA)", "DLSS 4 1st Gen Transformer — default for DLAA / Balanced / Quality", false },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_J, "Preset J  (1st Gen · Low Ghost)", "DLSS 4 1st Gen Transformer — slightly less ghosting than K", false },
+        { 0, "--- Legacy CNN (DLSS 2 / 3) ---", "", true },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_F, "Preset F  (Legacy · DLAA/Ultra Perf)", "Older CNN model (removed in newest DLLs)", false },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_E, "Preset E  (Legacy · DLSS 3.7+)", "Older CNN model, improved D (different from RR Preset E!)", false },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_D, "Preset D  (Legacy · Stability)", "Older CNN model favoring stability", false },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_C, "Preset C  (Legacy · Fast)", "Older CNN model favoring current frame", false },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_B, "Preset B  (Legacy · Ultra Perf)", "Older CNN model for Ultra Performance", false },
+        { NVSDK_NGX_DLSS_Hint_Render_Preset_A, "Preset A  (Legacy · Anti-Ghost)", "Older CNN model for ghosting", false },
+        { NV_PRESET_LATEST, "Latest Supported by DLL", "Uses newest SR preset available in nvngx_dlss.dll", false },
+    };
 
-    PopulateCombo(name, *value, presets);
+    const uint32_t currentVal = value->value_or(NVSDK_NGX_DLSS_Hint_Render_Preset_Default);
+    const char* preview = "Game Default (Auto)";
+    for (const auto& it : items)
+    {
+        if (!it.header && it.val == currentVal)
+        {
+            preview = it.label;
+            break;
+        }
+    }
+
+    if (ImGui::BeginCombo(name.c_str(), preview))
+    {
+        for (const auto& it : items)
+        {
+            if (it.header)
+            {
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+                ImGui::TextDisabled("%s", it.label);
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                continue;
+            }
+            const bool selected = (currentVal == it.val);
+            if (ImGui::Selectable(it.label, selected))
+                *value = it.val;
+            if (it.tip[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", it.tip);
+            if (selected)
+                ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
 }
 
 template <HasDefaultValue B> void MenuCommon::AddDLSSDRenderPreset(std::string name, CustomOptional<uint32_t, B>* value)
 {
-    // We don't have DLSSD definitions so using raw values
-    static const std::vector<MenuOption<uint32_t>> presets = {
-        { 0, "DEFAULT", "Whatever the game uses" },
-        { 1, "PRESET A", "Preset A\nRemoved on recent versions!" },
-        { 2, "PRESET B", "Preset B\nRemoved on recent versions!" },
-        { 3, "PRESET C", "Preset C\nRemoved on recent versions!" },
-        { 4, "PRESET D", "Default model, Transformer" },
-        { 5, "PRESET E", "Latest Transformer model\nMust use if DoF guide is needed" },
-        { 6, "PRESET F", "Latest Transformer model\nMust use if DoF guide is needed" },
-        { NV_PRESET_LATEST, "Latest", "Latest supported by the dll" }
+    // Ray Reconstruction (DLSSD) uses its OWN numbering/meaning — never mix with SR presets!
+    struct PresetItem
+    {
+        uint32_t val;
+        const char* label;
+        const char* tip;
+        bool header;
+    };
+    static const PresetItem items[] = {
+        { 0, "Game Default (Auto)", "Whatever the game requests for Ray Reconstruction", false },
+        { 0, "--- Transformer RR ---", "", true },
+        { 6, "RR Preset F  (Latest Transformer + DoF)", "Latest RR Transformer — required if DoF guide is needed", false },
+        { 5, "RR Preset E  (Transformer + DoF)", "RR Transformer with DoF guide (different from SR Preset E!)", false },
+        { 4, "RR Preset D  (Default Transformer RR)", "Standard Transformer Ray Reconstruction denoiser", false },
+        { 0, "--- Legacy RR ---", "", true },
+        { 3, "RR Preset C  (Legacy)", "Legacy RR preset (removed in recent DLLs)", false },
+        { 2, "RR Preset B  (Legacy)", "Legacy RR preset (removed in recent DLLs)", false },
+        { 1, "RR Preset A  (Legacy)", "Legacy RR preset (removed in recent DLLs)", false },
+        { NV_PRESET_LATEST, "Latest Supported by DLL", "Uses newest RR preset available in nvngx_dlssd.dll", false },
     };
 
-    PopulateCombo(name, *value, presets);
+    const uint32_t currentVal = value->value_or(0);
+    const char* preview = "Game Default (Auto)";
+    for (const auto& it : items)
+    {
+        if (!it.header && it.val == currentVal)
+        {
+            preview = it.label;
+            break;
+        }
+    }
+
+    if (ImGui::BeginCombo(name.c_str(), preview))
+    {
+        for (const auto& it : items)
+        {
+            if (it.header)
+            {
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+                ImGui::TextDisabled("%s", it.label);
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                continue;
+            }
+            const bool selected = (currentVal == it.val);
+            if (ImGui::Selectable(it.label, selected))
+                *value = it.val;
+            if (it.tip[0] != '\0' && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", it.tip);
+            if (selected)
+                ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
 }
 
 template <typename TStorage, typename T>
@@ -2257,6 +2324,63 @@ inline static std::string GetDispatchString(UINT source)
     }
 }
 
+struct KestrelThemeDef
+{
+    const char* id;
+    const char* label;
+    bool light;
+    ImVec4 accent;
+    ImVec4 bgDark;
+    ImVec4 bgCard;
+    ImVec4 bgFrame;
+    ImVec4 border;
+};
+
+static const KestrelThemeDef s_kestrelThemes[] = {
+    { "graphite", "Graphite", false, { 1.000f, 0.420f, 0.290f, 1.0f }, { 0.075f, 0.078f, 0.090f, 1.0f },
+      { 0.106f, 0.110f, 0.129f, 1.0f }, { 0.145f, 0.153f, 0.176f, 1.0f }, { 0.220f, 0.227f, 0.263f, 1.0f } },
+    { "obsidian", "Obsidian", false, { 0.345f, 0.651f, 1.000f, 1.0f }, { 0.051f, 0.067f, 0.090f, 1.0f },
+      { 0.086f, 0.106f, 0.133f, 1.0f }, { 0.129f, 0.149f, 0.180f, 1.0f }, { 0.188f, 0.212f, 0.239f, 1.0f } },
+    { "emerald", "Emerald", false, { 0.063f, 0.725f, 0.506f, 1.0f }, { 0.043f, 0.071f, 0.063f, 1.0f },
+      { 0.071f, 0.110f, 0.098f, 1.0f }, { 0.106f, 0.157f, 0.141f, 1.0f }, { 0.149f, 0.235f, 0.208f, 1.0f } },
+    { "violet", "Violet", false, { 0.659f, 0.333f, 0.969f, 1.0f }, { 0.067f, 0.055f, 0.090f, 1.0f },
+      { 0.102f, 0.082f, 0.137f, 1.0f }, { 0.145f, 0.118f, 0.192f, 1.0f }, { 0.224f, 0.184f, 0.294f, 1.0f } },
+    { "amber", "Amber", false, { 0.961f, 0.620f, 0.043f, 1.0f }, { 0.078f, 0.067f, 0.051f, 1.0f },
+      { 0.118f, 0.098f, 0.075f, 1.0f }, { 0.165f, 0.137f, 0.106f, 1.0f }, { 0.251f, 0.208f, 0.153f, 1.0f } },
+    { "crimson", "Crimson", false, { 0.937f, 0.267f, 0.267f, 1.0f }, { 0.078f, 0.051f, 0.055f, 1.0f },
+      { 0.118f, 0.078f, 0.086f, 1.0f }, { 0.165f, 0.110f, 0.122f, 1.0f }, { 0.259f, 0.169f, 0.180f, 1.0f } },
+    { "pearl", "Pearl", true, { 0.145f, 0.388f, 0.922f, 1.0f }, { 0.945f, 0.957f, 0.976f, 1.0f },
+      { 1.000f, 1.000f, 1.000f, 1.0f }, { 0.910f, 0.925f, 0.953f, 1.0f }, { 0.780f, 0.812f, 0.863f, 1.0f } },
+};
+
+static const KestrelThemeDef* FindKestrelTheme(const std::string& id)
+{
+    for (const auto& t : s_kestrelThemes)
+    {
+        if (_stricmp(t.id, id.c_str()) == 0)
+            return &t;
+    }
+    return &s_kestrelThemes[0]; // default Graphite
+}
+
+void MenuCommon::ApplyKestrelThemePreset(const char* id)
+{
+    if (id == nullptr)
+        return;
+
+    auto conf = Config::Instance();
+    const auto* preset = FindKestrelTheme(id);
+    conf->KestrelTheme = std::string(preset->id);
+    conf->Theme = preset->light ? MenuTheme::Light : MenuTheme::Dark;
+    conf->MenuAccentColorR = preset->accent.x;
+    conf->MenuAccentColorG = preset->accent.y;
+    conf->MenuAccentColorB = preset->accent.z;
+    conf->MenuBGColorR.reset();
+    conf->MenuBGColorG.reset();
+    conf->MenuBGColorB.reset();
+    ApplyThemeStyle();
+}
+
 void MenuCommon::ApplyThemeStyle()
 {
     if (ImGui::GetCurrentContext() == nullptr)
@@ -2274,24 +2398,26 @@ void MenuCommon::ApplyThemeStyle()
     }
 
     auto conf = Config::Instance();
-    bool lightTheme = conf->Theme.value_or_default() == MenuTheme::Light;
+    const auto* kTheme = FindKestrelTheme(conf->KestrelTheme.value_or_default());
+    bool lightTheme = conf->Theme.value_or_default() == MenuTheme::Light || (conf->Theme.value_or_default() != MenuTheme::Dark && kTheme->light);
 
     style.WindowRounding = conf->MenuRounding.value_or_default();
-    style.ChildRounding = 2.0f;
-    style.FrameRounding = 2.0f;
-    style.PopupRounding = 2.0f;
-    style.ScrollbarRounding = 2.0f;
-    style.GrabRounding = 2.0f;
-    style.TabRounding = 2.0f;
+    style.ChildRounding = 8.0f;
+    style.FrameRounding = 6.0f;
+    style.PopupRounding = 8.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.GrabRounding = 6.0f;
+    style.TabRounding = 6.0f;
 
     style.WindowBorderSize = 1.0f;
     style.PopupBorderSize = 1.0f;
-
     style.FrameBorderSize = lightTheme ? 1.0f : 0.0f;
     style.TabBorderSize = lightTheme ? 1.0f : 0.0f;
 
+    style.FramePadding = ImVec2(8.0f, 5.0f);
+    style.ItemSpacing = ImVec2(8.0f, 6.0f);
     style.ScrollbarSize = 10.0f;
-    style.GrabMinSize = 10.0f;
+    style.GrabMinSize = 12.0f;
 
     auto Clamp01 = [](float v) { return std::max(0.0f, std::min(v, 1.0f)); };
 
@@ -2308,22 +2434,33 @@ void MenuCommon::ApplyThemeStyle()
                       Clamp01(lum + (color.z - lum) * amount), color.w);
     };
 
-    ImVec4 accent = ImVec4(conf->MenuAccentColorR.value_or_default(), conf->MenuAccentColorG.value_or_default(),
-                           conf->MenuAccentColorB.value_or_default(), 1.0f);
+    const ImVec4 accent = conf->MenuAccentColorR.has_value()
+                              ? ImVec4(conf->MenuAccentColorR.value_or_default(),
+                                       conf->MenuAccentColorG.value_or_default(),
+                                       conf->MenuAccentColorB.value_or_default(), 1.0f)
+                              : kTheme->accent;
 
     ImVec4 bgAccent = ImVec4(conf->MenuBGColorR.value_or_default(), conf->MenuBGColorG.value_or_default(),
                              conf->MenuBGColorB.value_or_default(), 1.0f);
 
     float luminance = Luminance(accent);
 
-    const ImVec4 bgDark = lightTheme ? ImVec4(0.80f, 0.82f, 0.86f, 1.00f) : ImVec4(0.09f, 0.09f, 0.10f, 1.00f);
-    const ImVec4 bgMid = lightTheme ? ImVec4(0.89f, 0.91f, 0.95f, 1.00f) : ImVec4(0.11f, 0.11f, 0.12f, 1.00f);
-    const ImVec4 bgLight = lightTheme ? ImVec4(0.96f, 0.97f, 0.99f, 1.00f) : ImVec4(0.14f, 0.14f, 0.15f, 1.00f);
+    const ImVec4 bgDark = (kTheme->light == lightTheme) ? kTheme->bgDark
+                          : lightTheme                  ? ImVec4(0.92f, 0.94f, 0.97f, 1.00f)
+                                                        : ImVec4(0.075f, 0.078f, 0.090f, 1.00f);
+    const ImVec4 bgMid = (kTheme->light == lightTheme) ? kTheme->bgCard
+                         : lightTheme                  ? ImVec4(0.98f, 0.98f, 0.99f, 1.00f)
+                                                       : ImVec4(0.106f, 0.110f, 0.129f, 1.00f);
+    const ImVec4 bgLight = (kTheme->light == lightTheme) ? kTheme->bgFrame
+                           : lightTheme                  ? ImVec4(0.91f, 0.93f, 0.96f, 1.00f)
+                                                         : ImVec4(0.145f, 0.153f, 0.176f, 1.00f);
 
-    const ImVec4 textPrimary = lightTheme ? ImVec4(0.05f, 0.06f, 0.08f, 1.00f) : ImVec4(0.90f, 0.93f, 0.95f, 1.00f);
-    const ImVec4 textDim = lightTheme ? ImVec4(0.22f, 0.25f, 0.31f, 1.00f) : ImVec4(0.54f, 0.58f, 0.62f, 1.00f);
+    const ImVec4 textPrimary = lightTheme ? ImVec4(0.07f, 0.09f, 0.12f, 1.00f) : ImVec4(0.94f, 0.95f, 0.97f, 1.00f);
+    const ImVec4 textDim = lightTheme ? ImVec4(0.30f, 0.35f, 0.42f, 1.00f) : ImVec4(0.56f, 0.60f, 0.65f, 1.00f);
 
-    const ImVec4 borderCol = lightTheme ? ImVec4(0.35f, 0.40f, 0.50f, 1.00f) : ImVec4(0.24f, 0.24f, 0.26f, 1.00f);
+    const ImVec4 borderCol = (kTheme->light == lightTheme) ? kTheme->border
+                             : lightTheme                  ? ImVec4(0.75f, 0.78f, 0.84f, 1.00f)
+                                                           : ImVec4(0.22f, 0.23f, 0.26f, 1.00f);
     const ImVec4 dimBg = lightTheme ? ImVec4(0.30f, 0.33f, 0.38f, 0.20f) : ImVec4(0.09f, 0.10f, 0.13f, 0.20f);
     const ImVec4 modalDimBg = lightTheme ? ImVec4(0.22f, 0.24f, 0.28f, 0.55f) : ImVec4(0.04f, 0.04f, 0.07f, 0.55f);
 
@@ -4700,7 +4837,9 @@ void MenuCommon::RenderActiveUpscalerSettings(RenderMenuContext& ctx)
                         "Fixes OptiScaler preset override not working with certain games\n"
                         "Requires a game restart");
 
-            ImGui::BeginDisabled(!config->RenderPresetOverride.value_or_default() || overridden);
+            ImGui::BeginDisabled(!(usesDlssd ? config->DLSSDRenderPresetOverride.value_or_default()
+                                             : config->RenderPresetOverride.value_or_default()) ||
+                                 overridden);
             ImGui::Spacing();
             ImGui::PushItemWidth(135.0f * menuResScale);
 
@@ -9343,6 +9482,28 @@ void MenuCommon::RenderThemeSettings(RenderMenuContext& ctx)
             return;
         }
 
+        // Kestrel Launcher synchronized 1-click themes
+        SectionTitle("Kestrel Theme Presets");
+        const std::string activeKTheme = config->KestrelTheme.value_or_default();
+        for (size_t i = 0; i < std::size(s_kestrelThemes); i++)
+        {
+            const auto& kt = s_kestrelThemes[i];
+            if (i > 0 && i != 4)
+                ImGui::SameLine(0.0f, 6.0f * ctx.menuResScale);
+
+            const bool isActive = _stricmp(activeKTheme.c_str(), kt.id) == 0;
+            if (isActive)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Button, toneMapColor(kt.accent));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.06f, 1.0f));
+            }
+            if (ImGui::Button(kt.label))
+                ApplyKestrelThemePreset(kt.id);
+            if (isActive)
+                ImGui::PopStyleColor(2);
+        }
+        ImGui::Spacing();
+
         static constexpr std::pair<const char*, ImVec4> presets[] = {
             { "Blue", { 0.00f, 0.40f, 0.77f, 1.0f } },   { "Teal", { 0.00f, 1.00f, 0.91f, 1.0f } },
             { "Gray", { 0.54f, 0.54f, 0.54f, 1.0f } },   { "Yellow", { 1.00f, 0.89f, 0.00f, 1.0f } },
@@ -11020,17 +11181,17 @@ const MenuCommon::MenuBox* MenuCommon::GetMenuBoxes(size_t& count)
 {
     // clang-format off
     static const MenuBox boxes[] = {
-        { "upscaler", "Upscaling", "Upscalers",
+        { "upscaler", "Upscalers", "Active Upscaler",
           [](RenderMenuContext& c) { if (IsUpscalerActive(c.currentFeature)) RenderCard(c, RenderActiveUpscalerSettings); } },
-        { "sharpness", "Upscaling", "Sharpness",
+        { "sharpness", "Upscalers", "Sharpness",
           [](RenderMenuContext& c) { if (IsUpscalerActive(c.currentFeature)) RenderCard(c, RenderActiveImageSettings); } },
-        { "upscale_ratio", "Upscaling", "Upscale Ratio Override",
+        { "upscale_ratio", "Upscalers", "Upscale Ratio Override",
           [](RenderMenuContext& c) { if (IsUpscalerActive(c.currentFeature)) RenderCard(c, RenderUpscaleRatioSettings); } },
-        { "output_scaling", "Upscaling", "Output Scaling",
+        { "output_scaling", "Upscalers", "Output Scaling",
           [](RenderMenuContext& c) { if (IsUpscalerActive(c.currentFeature)) RenderCard(c, RenderOutputScalingSettings); } },
-        { "shader_times", "Upscaling", "Per shader GPU times",
+        { "shader_times", "Upscalers", "Per shader GPU times",
           [](RenderMenuContext& c) { if (IsUpscalerActive(c.currentFeature)) RenderCard(c, RenderShaderTimes); } },
-        { "magnifier", "Upscaling", "Magnifier",
+        { "magnifier", "Upscalers", "Magnifier",
           [](RenderMenuContext& c) { if (IsUpscalerActive(c.currentFeature)) RenderCard(c, RenderMagnifierSettings); } },
 
         { "fg_selection", "Frame Gen", "Frame Generation", [](RenderMenuContext& c) { RenderCard(c, RenderFrameGenerationSelection); } },
@@ -11322,6 +11483,360 @@ static std::vector<CompactStatus> GetCompactStatus(State& state, Config* config,
     return items;
 }
 
+void MenuCommon::RenderUpscalersTab(RenderMenuContext& ctx)
+{
+    auto& state = ctx.state;
+    auto config = ctx.config;
+    auto& currentFeature = ctx.currentFeature;
+    auto& menuResScale = ctx.menuResScale;
+    const bool hasFeature = currentFeature != nullptr && !currentFeature->IsFrozen();
+    const bool isNvidia = ctx.primaryGpu && ctx.primaryGpu->vendorId == 0x10DE;
+    const ImVec4 accentCol = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+
+    RenderUpscalerStateMessage(ctx);
+
+    // 1) Hero Pipeline Summary Card
+    {
+        ScopedCard card("VeloScaler Pipeline");
+        const std::string gpuName = ctx.primaryGpu ? ctx.primaryGpu->name : "Unknown GPU";
+        const std::string apiStr = ApiName(GameApi(state));
+        const std::string upscalerStr = [&]() -> std::string
+        {
+            if (!hasFeature)
+                return "Waiting for upscaler";
+            const auto v = currentFeature->Version();
+            return StrFmt("%s v%u.%u.%u", currentFeature->ShortName().c_str(), v.major, v.minor, v.patch);
+        }();
+
+        ImGui::TextColored(isNvidia ? StatusOk() : accentCol, "%s", gpuName.c_str());
+        ImGui::SameLine();
+        ImGui::TextDisabled("|  %s  |  %s", apiStr.c_str(), upscalerStr.c_str());
+
+        if (hasFeature && currentFeature->RenderWidth() > 0 && currentFeature->TargetWidth() > 0)
+        {
+            const uint32_t rw = currentFeature->RenderWidth();
+            const uint32_t rh = currentFeature->RenderHeight();
+            const uint32_t tw = currentFeature->TargetWidth();
+            const uint32_t th = currentFeature->TargetHeight();
+            const float ratio = (float) tw / (float) rw;
+            const float pct = ((float) rw / (float) tw) * 100.0f;
+            ImGui::Text("Resolution: %ux%u -> %ux%u", rw, rh, tw, th);
+            ImGui::SameLine();
+            ImGui::TextColored(accentCol, "(%.1f%% · %.2fx)", pct, ratio);
+        }
+        else
+        {
+            ImGui::TextDisabled("Resolution: Enter gameplay to display live render & target resolution.");
+        }
+
+        if (ctx.frameRate > 0.0f && ctx.frameTime > 0.0f)
+        {
+            ImGui::SameLine(0.0f, 18.0f * menuResScale);
+            ImGui::TextDisabled("%.1f FPS (%.2f ms)", ctx.frameRate, ctx.frameTime);
+        }
+    }
+
+    ImGui::Spacing();
+
+    // 2) DLSS Super Resolution (Dropdowns split into Transformer & Legacy CNN)
+    {
+        ScopedCard card("DLSS Super Resolution (SR)");
+        bool srOverride = config->RenderPresetOverride.value_or_default();
+        if (ImGui::Checkbox("Override SR Preset", &srOverride))
+            config->RenderPresetOverride = srOverride;
+        ShowTooltip("Uses [DLSS] RenderPreset* keys strictly for Super Resolution.\nSeparated cleanly from Ray Reconstruction presets.");
+
+        ImGui::SameLine(0.0f, 18.0f * menuResScale);
+        bool genericAppId = config->UseGenericAppIdWithDlss.value_or_default();
+        if (ImGui::Checkbox("Generic App ID", &genericAppId))
+            config->UseGenericAppIdWithDlss = genericAppId;
+        ShowTooltip("Helps preset overrides stick in stubborn games (requires game restart).");
+
+        ImGui::Spacing();
+        ImGui::BeginDisabled(!config->RenderPresetOverride.value_or_default());
+        ImGui::PushItemWidth(260.0f * menuResScale);
+        AddDLSSRenderPreset("SR Preset (All Modes)", &config->RenderPresetForAll);
+        ImGui::PopItemWidth();
+        ImGui::EndDisabled();
+
+        ImGui::SameLine(0.0f, 10.0f * menuResScale);
+        if (ImGui::Button("Apply SR Preset"))
+        {
+            if (hasFeature && currentFeature->ShortName() != "DLSSD")
+            {
+                state.newBackend = Upscaler::DLSS;
+                MARK_ALL_BACKENDS_CHANGED();
+                ReInitUpscaler();
+            }
+            else if (hasFeature)
+            {
+                MARK_ALL_BACKENDS_CHANGED();
+                ReInitUpscaler();
+            }
+        }
+        ShowTooltip("Applies [DLSS] SR presets only without overwriting Ray Reconstruction ([DLSSD]).");
+
+        if (auto ch = ScopedCollapsingHeader("Per-Quality SR Presets"); ch.IsHeaderOpen())
+        {
+            ScopedIndent indent {};
+            ImGui::BeginDisabled(!config->RenderPresetOverride.value_or_default());
+            ImGui::PushItemWidth(250.0f * menuResScale);
+            AddDLSSRenderPreset("DLAA", &config->RenderPresetDLAA);
+            AddDLSSRenderPreset("Ultra Quality", &config->RenderPresetUltraQuality);
+            AddDLSSRenderPreset("Quality", &config->RenderPresetQuality);
+            AddDLSSRenderPreset("Balanced", &config->RenderPresetBalanced);
+            AddDLSSRenderPreset("Performance", &config->RenderPresetPerformance);
+            AddDLSSRenderPreset("Ultra Performance", &config->RenderPresetUltraPerformance);
+            ImGui::PopItemWidth();
+            ImGui::EndDisabled();
+        }
+    }
+
+    ImGui::Spacing();
+
+    // 3) DLSS Ray Reconstruction (DLSSD) — Strictly separate from SR presets!
+    {
+        ScopedCard card("Ray Reconstruction (DLSSD)");
+        bool rrOverride = config->DLSSDRenderPresetOverride.value_or_default();
+        if (ImGui::Checkbox("Override RR Preset", &rrOverride))
+            config->DLSSDRenderPresetOverride = rrOverride;
+        ShowTooltip("Uses [DLSSD] RenderPreset* keys strictly for Ray Reconstruction.\nNote: RR Preset E != SR Preset E!");
+
+        ImGui::Spacing();
+        ImGui::BeginDisabled(!config->DLSSDRenderPresetOverride.value_or_default());
+        ImGui::PushItemWidth(260.0f * menuResScale);
+        AddDLSSDRenderPreset("RR Preset (All Modes)", &config->DLSSDRenderPresetForAll);
+        ImGui::PopItemWidth();
+        ImGui::EndDisabled();
+
+        ImGui::SameLine(0.0f, 10.0f * menuResScale);
+        if (ImGui::Button("Apply RR Preset"))
+        {
+            state.newBackend = Upscaler::DLSSD;
+            MARK_ALL_BACKENDS_CHANGED();
+        }
+        ShowTooltip("Applies [DLSSD] Ray Reconstruction presets cleanly.");
+
+        if (auto ch = ScopedCollapsingHeader("Per-Quality RR Presets"); ch.IsHeaderOpen())
+        {
+            ScopedIndent indent {};
+            ImGui::BeginDisabled(!config->DLSSDRenderPresetOverride.value_or_default());
+            ImGui::PushItemWidth(250.0f * menuResScale);
+            AddDLSSDRenderPreset("RR DLAA", &config->DLSSDRenderPresetDLAA);
+            AddDLSSDRenderPreset("RR Ultra Quality", &config->DLSSDRenderPresetUltraQuality);
+            AddDLSSDRenderPreset("RR Quality", &config->DLSSDRenderPresetQuality);
+            AddDLSSDRenderPreset("RR Balanced", &config->DLSSDRenderPresetBalanced);
+            AddDLSSDRenderPreset("RR Performance", &config->DLSSDRenderPresetPerformance);
+            AddDLSSDRenderPreset("RR Ultra Performance", &config->DLSSDRenderPresetUltraPerformance);
+            ImGui::PopItemWidth();
+            ImGui::EndDisabled();
+        }
+    }
+
+    ImGui::Spacing();
+
+    // 4) AMD FSR & FSR 4 (including INT8 mode for NVIDIA RTX / RDNA 2-3!)
+    {
+        ScopedCard card("AMD FSR & FSR 4 (incl. RTX)");
+        static const char* fsr4SupportItems[] = { "Auto (GPU Default)", "FP8 (RDNA 4)", "INT8 (RTX / RDNA 3)", "INT8-2 (RDNA 2)", "INT8 Lite (APU)" };
+        int fsr4Sup = (int) config->Fsr4GpuSupport.value_or_default();
+        ImGui::PushItemWidth(220.0f * menuResScale);
+        if (ImGui::Combo("FSR 4 GPU Mode", &fsr4Sup, fsr4SupportItems, (int) std::size(fsr4SupportItems)))
+            config->Fsr4GpuSupport = (FSR4Support) fsr4Sup;
+        ShowTooltip("Select 'INT8 (RTX / RDNA 3)' to enable FSR 4 on NVIDIA RTX GPUs.\nWrites [FSR] Fsr4GpuSupport.");
+
+        static const char* fsr4ModelItems[] = { "Auto / Default", "FP8", "INT8", "INT8 RDNA2", "INT8 Lite" };
+        int fsr4Mod = config->Fsr4Model.has_value() ? ((int) config->Fsr4Model.value() + 1) : 0;
+        if (ImGui::Combo("FSR 4 Network Model", &fsr4Mod, fsr4ModelItems, (int) std::size(fsr4ModelItems)))
+        {
+            if (fsr4Mod == 0)
+                config->Fsr4Model.reset();
+            else
+                config->Fsr4Model = (FSR4Model) (fsr4Mod - 1);
+        }
+        ShowTooltip("Select FSR 4.1.1+ network model variant ([FSR] Fsr4Model).");
+
+        static const char* fsr4PresetItems[] = { "Game Default", "0 - Native AA", "1 - UltraQ / Quality", "2 - Balanced", "3 - Performance", "4 - DRS", "5 - Ultra Performance" };
+        int fsr4Pr = config->Fsr4Preset.has_value() ? ((int) config->Fsr4Preset.value() + 1) : 0;
+        if (ImGui::Combo("FSR 4 Internal Preset", &fsr4Pr, fsr4PresetItems, (int) std::size(fsr4PresetItems)))
+        {
+            if (fsr4Pr == 0)
+                config->Fsr4Preset.reset();
+            else
+                config->Fsr4Preset = (uint32_t) (fsr4Pr - 1);
+        }
+        ImGui::PopItemWidth();
+
+        bool nonLin = config->FsrNonLinearColorSpace.value_or_default();
+        if (ImGui::Checkbox("Non-Linear Color Space", &nonLin))
+            config->FsrNonLinearColorSpace = nonLin;
+        ShowTooltip("May improve FSR 4 image quality in games using non-linear color buffers.");
+
+        ImGui::SameLine(0.0f, 16.0f * menuResScale);
+        bool wm = config->Fsr4EnableWatermark.value_or_default();
+        if (ImGui::Checkbox("FSR 4 Watermark", &wm))
+            config->Fsr4EnableWatermark = wm;
+
+        ImGui::SameLine(0.0f, 16.0f * menuResScale);
+        if (ImGui::SmallButton("Switch DX12 to FSR 3.1/4"))
+        {
+            config->Dx12Upscaler = Upscaler::FFX;
+            state.newBackend = Upscaler::FFX;
+            MARK_ALL_BACKENDS_CHANGED();
+        }
+    }
+
+    ImGui::Spacing();
+
+    // 5) Intel XeSS Controls
+    {
+        ScopedCard card("Intel XeSS");
+        static const char* xessModels[] = { "KPSS (Default)", "SPLAT", "MODEL 3", "MODEL 4", "MODEL 5", "MODEL 6" };
+        int netMod = std::clamp(config->NetworkModel.value_or_default(), 0, (int) std::size(xessModels) - 1);
+        ImGui::PushItemWidth(200.0f * menuResScale);
+        if (ImGui::Combo("XeSS Network Model", &netMod, xessModels, (int) std::size(xessModels)))
+            config->NetworkModel = netMod;
+        ImGui::PopItemWidth();
+
+        bool buildPipes = config->BuildPipelines.value_or_default();
+        if (ImGui::Checkbox("Build Pipelines", &buildPipes))
+            config->BuildPipelines = buildPipes;
+        ImGui::SameLine(0.0f, 16.0f * menuResScale);
+        bool createHeaps = config->CreateHeaps.value_or_default();
+        if (ImGui::Checkbox("Create Heaps", &createHeaps))
+            config->CreateHeaps = createHeaps;
+        ImGui::SameLine(0.0f, 16.0f * menuResScale);
+        if (ImGui::SmallButton("Switch DX12 to XeSS"))
+        {
+            config->Dx12Upscaler = Upscaler::XeSS;
+            state.newBackend = Upscaler::XeSS;
+            MARK_ALL_BACKENDS_CHANGED();
+        }
+    }
+
+    ImGui::Spacing();
+
+    // 6) Live Render Resolution Override + Working [DRS] Locks
+    {
+        ScopedCard card("Live Render Resolution & DRS");
+        uint32_t outW = (hasFeature && currentFeature->TargetWidth() > 0) ? currentFeature->TargetWidth() : 1920;
+        uint32_t outH = (hasFeature && currentFeature->TargetHeight() > 0) ? currentFeature->TargetHeight() : 1080;
+        if (!hasFeature && ImGui::GetIO().DisplaySize.x > 0.0f && ImGui::GetIO().DisplaySize.y > 0.0f)
+        {
+            outW = (uint32_t) ImGui::GetIO().DisplaySize.x;
+            outH = (uint32_t) ImGui::GetIO().DisplaySize.y;
+        }
+
+        const bool globalOn = config->UpscaleRatioOverrideEnabled.value_or_default();
+        const bool perQOn = config->QualityRatioOverrideEnabled.value_or_default();
+        int resMode = globalOn ? 1 : (perQOn ? 2 : 0);
+        static const char* resModes[] = { "Game Default", "Global Scale %", "Per-Quality %" };
+        ImGui::PushItemWidth(200.0f * menuResScale);
+        if (ImGui::Combo("Resolution Mode", &resMode, resModes, (int) std::size(resModes)))
+        {
+            config->UpscaleRatioOverrideEnabled = (resMode == 1);
+            config->QualityRatioOverrideEnabled = (resMode == 2);
+        }
+        ImGui::PopItemWidth();
+
+        const bool ext = config->ExtendedLimits.value_or_default();
+        const float minPct = ext ? 17.0f : 33.3f;
+        const float maxPct = 100.0f;
+
+        auto scaleSlider = [&](const char* label, CustomOptional<float>& ratioOpt, float defaultRatio)
+        {
+            float ratio = std::max(0.1f, ratioOpt.value_or(defaultRatio));
+            float pct = std::clamp(100.0f / ratio, minPct, maxPct);
+            const uint32_t calcW = (uint32_t) std::round(outW / ratio);
+            const uint32_t calcH = (uint32_t) std::round(outH / ratio);
+            std::string fmt = StrFmt("%.0f%%  (%.2fx · %ux%u)", pct, ratio, calcW, calcH);
+            if (ImGui::SliderFloat(label, &pct, minPct, maxPct, fmt.c_str()))
+                ratioOpt = std::clamp(100.0f / std::max(pct, 1.0f), ext ? 0.1f : 1.0f, ext ? 6.0f : 3.0f);
+        };
+
+        ImGui::Spacing();
+        if (resMode == 1)
+        {
+            scaleSlider("Internal Scale", config->UpscaleRatioOverrideValue, 1.3f);
+        }
+        else if (resMode == 2)
+        {
+            scaleSlider("DLAA", config->QualityRatio_DLAA, 1.0f);
+            scaleSlider("Ultra Quality", config->QualityRatio_UltraQuality, 1.3f);
+            scaleSlider("Quality", config->QualityRatio_Quality, 1.5f);
+            scaleSlider("Balanced", config->QualityRatio_Balanced, 1.7f);
+            scaleSlider("Performance", config->QualityRatio_Performance, 2.0f);
+            scaleSlider("Ultra Perf", config->QualityRatio_UltraPerformance, 3.0f);
+        }
+
+        ImGui::Spacing();
+        if (ImGui::Button("Safe DLAA (1.01x)"))
+        {
+            config->UpscaleRatioOverrideEnabled = true;
+            config->QualityRatioOverrideEnabled = false;
+            config->UpscaleRatioOverrideValue = 1.01f;
+            if (hasFeature)
+                ReInitUpscaler();
+        }
+        ImGui::SameLine(0.0f, 10.0f * menuResScale);
+        if (ImGui::Button("Apply & Re-Init"))
+        {
+            if (hasFeature)
+                ReInitUpscaler();
+        }
+
+        ImGui::Spacing();
+        bool drsMin = config->DrsMinOverrideEnabled.value_or_default();
+        if (ImGui::Checkbox("Lock DRS Min", &drsMin))
+            config->DrsMinOverrideEnabled = drsMin;
+        ImGui::SameLine(0.0f, 14.0f * menuResScale);
+        bool drsMax = config->DrsMaxOverrideEnabled.value_or_default();
+        if (ImGui::Checkbox("Lock DRS Max", &drsMax))
+            config->DrsMaxOverrideEnabled = drsMax;
+        ImGui::SameLine(0.0f, 14.0f * menuResScale);
+        bool extLimits = config->ExtendedLimits.value_or_default();
+        if (ImGui::Checkbox("Extended Limits", &extLimits))
+            config->ExtendedLimits = extLimits;
+    }
+
+    ImGui::Spacing();
+}
+
+void MenuCommon::RenderDlss5Tab(RenderMenuContext& ctx)
+{
+    auto config = ctx.config;
+    auto& menuResScale = ctx.menuResScale;
+
+    ScopedCard card("DLSS 5 Neural Rendering (Experimental)");
+    bool nrEnabled = config->DlssNrEnabled.value_or_default();
+    if (ImGui::Checkbox("Enable DLSS 5 Neural Rendering", &nrEnabled))
+        config->DlssNrEnabled = nrEnabled;
+    ShowTooltip("Clean opt-in detail synthesis via nvngx_dlssnr.dll + nvngx.dll_dlssnr.dll.\nUses ratio composition (no edit-cache flash or tone-shift bug).\nDisabled by default.");
+
+    if (const char* reason = DlssNr::FailureReason(); reason != nullptr && reason[0] != '\0')
+    {
+        ImGui::TextColored(StatusWarn(), "Status: %s", reason);
+        if (ImGui::SmallButton("Retry"))
+            DlssNr::RetryAfterFailure();
+    }
+    else if (DlssNr::IsRunning())
+    {
+        if (auto ms = DlssNr::LastGpuTime(); ms.has_value())
+            ImGui::TextColored(StatusOk(), "Running (%.2f ms)", *ms);
+        else
+            ImGui::TextColored(StatusOk(), "Running");
+    }
+    else
+    {
+        ImGui::TextDisabled("Status: Standby (place nvngx_dlssnr.dll next to the game exe via installer or Kestrel Vault)");
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    DlssNr::RenderMenu(ctx.config, menuResScale);
+}
+
 void MenuCommon::RenderMainMenuTabs(RenderMenuContext& ctx)
 {
     auto& state = ctx.state;
@@ -11343,20 +11858,21 @@ void MenuCommon::RenderMainMenuTabs(RenderMenuContext& ctx)
     // Boxes of a tab come from GetMenuBoxes, by the label of the tab
     // clang-format off
     static const Tab tabs[] = {
-        { "main", "Custom", RenderCustomTab },
-        { "main", "Upscaling", RenderUpscalerStateMessage },
-        { "main", "Frame Gen" },
-        { "main", "Latency" },
-        { "system", "Textures", nullptr, [](RenderMenuContext& c) { return c.state.swapchainApi != Vulkan; } },
-        { "system", "Compatibility" },
-        { "advanced", "Menu" },
-        { "advanced", "Quirks", RenderQuirksSettings, [](RenderMenuContext& c) { return QuirksTabVisible(c.state); },
+        { "SCALING", "Upscalers", RenderUpscalersTab },
+        { "SCALING", "DLSS 5", RenderDlss5Tab },
+        { "SCALING", "Frame Gen" },
+        { "SCALING", "Latency" },
+        { "CONFIG", "Menu" },
+        { "CONFIG", "Textures", nullptr, [](RenderMenuContext& c) { return c.state.swapchainApi != Vulkan; } },
+        { "CONFIG", "Compatibility" },
+        { "TOOLS", "Custom", RenderCustomTab },
+        { "TOOLS", "Quirks", RenderQuirksSettings, [](RenderMenuContext& c) { return QuirksTabVisible(c.state); },
           [](RenderMenuContext& c) { return QuirksTabLabel(c.state); } },
-        { "advanced", "Status" },
+        { "TOOLS", "Status" },
     };
     // clang-format on
 
-    constexpr int customTab = 0;
+    constexpr int customTab = 7;
     const bool customTabEnabled = config->CustomTabEnabled.value_or_default();
 
     // Tabs registered by plugins come after the built-in ones
@@ -11487,8 +12003,8 @@ void MenuCommon::RenderMainMenuTabs(RenderMenuContext& ctx)
 
     // Space kept free below for the frametime graph and the buttons
     const float footerHeight = FooterHeight();
-    const float sidebarWidth = 130.0f * menuResScale;
-    const float tabHeight = ImGui::GetFrameHeight() * 1.35f;
+    const float sidebarWidth = 152.0f * menuResScale;
+    const float tabHeight = ImGui::GetFrameHeight() * 1.40f;
 
     // Sidebar -----------------------------
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -11505,16 +12021,31 @@ void MenuCommon::RenderMainMenuTabs(RenderMenuContext& ctx)
             const bool pluginTab = i >= builtinTabCount;
             const char* group = pluginTab ? "PLUGINS" : tabs[i].group;
 
-            if (lastGroup != nullptr && strcmp(lastGroup, group) != 0)
-                ImGui::Separator();
+            if (lastGroup == nullptr || strcmp(lastGroup, group) != 0)
+            {
+                if (lastGroup != nullptr)
+                {
+                    ImGui::Spacing();
+                    ImGui::Separator();
+                }
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f * menuResScale);
+                ImGui::TextUnformatted(group);
+                ImGui::PopStyleColor();
+            }
 
             lastGroup = group;
 
             const bool selected = selectedMenuTab == i;
 
             ImGui::PushID(i);
+            ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+            ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
             if (ImGui::Selectable("##Tab", selected, 0, ImVec2(0.0f, tabHeight)))
                 selectedMenuTab = i;
+            const bool hovered = ImGui::IsItemHovered();
+            ImGui::PopStyleColor(3);
             ImGui::PopID();
 
             // Description comes from the plugin, so it isn't used as a format string
@@ -11526,10 +12057,28 @@ void MenuCommon::RenderMainMenuTabs(RenderMenuContext& ctx)
                 ImGui::EndTooltip();
             }
 
-            // Label is drawn manually to center it vertically
+            // Pill highlight + 3px left accent bar (Kestrel sidebar style)
             const ImVec2 rectMin = ImGui::GetItemRectMin();
             const ImVec2 rectMax = ImGui::GetItemRectMax();
             auto drawList = ImGui::GetWindowDrawList();
+            const float padX = 3.0f * menuResScale;
+            const ImVec2 pillMin(rectMin.x + padX, rectMin.y + 1.0f);
+            const ImVec2 pillMax(rectMax.x - padX, rectMax.y - 1.0f);
+
+            if (selected)
+            {
+                const ImVec4 ac = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+                drawList->AddRectFilled(pillMin, pillMax,
+                                        ImGui::GetColorU32(ImVec4(ac.x, ac.y, ac.z, 0.16f)), 6.0f * menuResScale);
+                drawList->AddRectFilled(ImVec2(pillMin.x, pillMin.y + 5.0f * menuResScale),
+                                        ImVec2(pillMin.x + 3.0f * menuResScale, pillMax.y - 5.0f * menuResScale),
+                                        ImGui::GetColorU32(ac), 2.0f * menuResScale);
+            }
+            else if (hovered)
+            {
+                drawList->AddRectFilled(pillMin, pillMax, ImGui::GetColorU32(ImGuiCol_FrameBgHovered),
+                                        6.0f * menuResScale);
+            }
 
             const char* label = pluginTab                         ? pluginTabs[i - builtinTabCount].name.c_str()
                                 : tabs[i].displayLabel != nullptr ? tabs[i].displayLabel(ctx)
@@ -11538,8 +12087,8 @@ void MenuCommon::RenderMainMenuTabs(RenderMenuContext& ctx)
             // Long plugin names are cut at the edge of the sidebar
             drawList->PushClipRect(rectMin, rectMax, true);
             drawList->AddText(
-                ImVec2(rectMin.x + 6.0f * menuResScale, rectMin.y + (tabHeight - ImGui::GetTextLineHeight()) * 0.5f),
-                ImGui::GetColorU32(ImGuiCol_Text), label);
+                ImVec2(pillMin.x + 11.0f * menuResScale, rectMin.y + (tabHeight - ImGui::GetTextLineHeight()) * 0.5f),
+                selected ? ImGui::GetColorU32(ImGuiCol_Text) : ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
             drawList->PopClipRect();
         }
 
@@ -12174,19 +12723,21 @@ void MenuCommon::RenderMainMenuWindow(RenderMenuContext& ctx)
     flags |= ImGuiWindowFlags_NoCollapse;
     flags |= ImGuiWindowFlags_AlwaysAutoResize;
 
-    // Fixed width, only the tab content scrolls. Keeps the menu from growing or shrinking when tabs change
-    // Height can be changed by the user with the resize grip and is stored unscaled in the config
+    // Both width AND height are resizable by the user and persisted unscaled in OptiScaler.ini
     ImGuiWindowFlags mainFlags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse |
                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 
-    const float menuWidth = std::min((modernTheme ? 560.0f : 680.0f) * menuResScale, io.DisplaySize.x - 20.0f);
+    const float maxMenuWidth = io.DisplaySize.x - 20.0f;
+    const float minMenuWidth = std::min((modernTheme ? 520.0f : 620.0f) * menuResScale, maxMenuWidth);
+    const float menuWidth = std::clamp(config->MenuWidth.value_or(modernTheme ? 560.0f : 780.0f) * menuResScale,
+                                       minMenuWidth, maxMenuWidth);
     const float maxMenuHeight = io.DisplaySize.y - 20.0f;
-    const float minMenuHeight = std::min(300.0f * menuResScale, maxMenuHeight);
-    const float menuHeight = std::clamp(config->MenuHeight.value_or(modernTheme ? 680.0f : 815.0f) * menuResScale,
+    const float minMenuHeight = std::min(440.0f * menuResScale, maxMenuHeight);
+    const float menuHeight = std::clamp(config->MenuHeight.value_or(modernTheme ? 680.0f : 740.0f) * menuResScale,
                                         minMenuHeight, maxMenuHeight);
 
     ImGui::SetNextWindowSize(ImVec2(menuWidth, menuHeight), ImGuiCond_Always);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(menuWidth, minMenuHeight), ImVec2(menuWidth, maxMenuHeight));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(minMenuWidth, minMenuHeight), ImVec2(maxMenuWidth, maxMenuHeight));
 
     // Main menu window, fixed ID as the game name can show up later
     windowTitle = StrFmt("%s - %s###OptiScalerMenu", BuildInfo::ProductName(),
@@ -12218,7 +12769,9 @@ void MenuCommon::RenderMainMenuWindow(RenderMenuContext& ctx)
         auto winSize = ImGui::GetWindowSize();
         auto winPos = ImGui::GetWindowPos();
 
-        // Menu was resized by the user
+        // Menu was resized by the user (both width and height persisted unscaled)
+        if (std::abs(winSize.x - menuWidth) > 0.5f)
+            config->MenuWidth = std::round(winSize.x / menuResScale);
         if (std::abs(winSize.y - menuHeight) > 0.5f)
             config->MenuHeight = std::round(winSize.y / menuResScale);
 

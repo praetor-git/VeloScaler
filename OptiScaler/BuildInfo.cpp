@@ -7,7 +7,7 @@
 
 namespace BuildInfo
 {
-const char* ProductName() { return VER_PRODUCT_NAME; }
+const char* ProductName() { return "VeloScaler v0.1.0-alpha"; }
 
 const char* ProductVersion() { return VER_PRODUCT_VERSION_STR; }
 } // namespace BuildInfo

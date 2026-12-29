@@ -4,6 +4,8 @@
 
 #include <shaders/Shader_Vk.h>
 
+enum class Scaler : uint32_t;
+
 class OS_Vk : public Shader_Vk
 {
     bool _upsample = false;
@@ -11,6 +13,7 @@ class OS_Vk : public Shader_Vk
 
   public:
     OS_Vk(std::string InName, VkDevice InDevice, VkPhysicalDevice InPhysicalDevice, float InRatio);
+    OS_Vk(std::string InName, VkDevice InDevice, VkPhysicalDevice InPhysicalDevice, bool InUpsample, Scaler InScaler);
     ~OS_Vk() = default;
 
     // Wrappers to maintain the original public API while using the generalized base methods

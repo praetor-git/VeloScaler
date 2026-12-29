@@ -17,7 +17,12 @@ static UpscaleShaderConstants fsr1Constants {};
 #pragma warning(disable : 4244)
 
 OS_Vk::OS_Vk(std::string InName, VkDevice InDevice, VkPhysicalDevice InPhysicalDevice, float InRatio)
-    : Shader_Vk(InName, InDevice, InPhysicalDevice), _upsample(InRatio < 1.0f)
+    : OS_Vk(std::move(InName), InDevice, InPhysicalDevice, InRatio < 1.0f, GetScalerForRatio(InRatio))
+{
+}
+
+OS_Vk::OS_Vk(std::string InName, VkDevice InDevice, VkPhysicalDevice InPhysicalDevice, bool InUpsample, Scaler InScaler)
+    : Shader_Vk(InName, InDevice, InPhysicalDevice), _upsample(InUpsample)
 {
     if (InDevice == VK_NULL_HANDLE)
     {
@@ -30,7 +35,7 @@ OS_Vk::OS_Vk(std::string InName, VkDevice InDevice, VkPhysicalDevice InPhysicalD
     // 1. Create Base Resources
     CreateSampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 
-    const auto scaler = GetScalerForRatio(InRatio);
+    const auto scaler = InScaler;
     _useFsr1 = scaler == Scaler::FSR1;
 
     uint32_t constantSize = _useFsr1 ? sizeof(UpscaleShaderConstants) : sizeof(Constants);

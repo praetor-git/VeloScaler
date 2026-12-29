@@ -15,6 +15,8 @@
 #include "FG/FSR3_Dx12_FG.h"
 #include "FG/Upscaler_Inputs_Dx12.h"
 #include "FG/XeFG_Inputs_Dx12.h"
+#include "dlssnr/DlssNr.h"
+#include "dlssnr/DlssNr_ExposureScan.h"
 
 #include <imgui/ImGuiNotify.hpp>
 
@@ -820,6 +822,7 @@ NVSDK_NGX_API NVSDK_NGX_Result NVSDK_NGX_D3D12_ReleaseFeature(NVSDK_NGX_Handle* 
         return NVSDK_NGX_Result_Success;
 
     auto handleId = InHandle->Id;
+    DlssNr::ExposureScan::ReleaseTrackedResources();
 
     // Clean up framegen
     if (State::Instance().currentFG != nullptr && State::Instance().activeFgInput == FGInput::Upscaler)
@@ -1120,6 +1123,7 @@ static NVSDK_NGX_Result TryEvaluateOptiFeature(ID3D12GraphicsCommandList* InCmdL
     if (evalSuccess)
     {
         UpscalerInstances::Evaluated(handleId, feature);
+        DlssNr::EvaluateAfterUpscale(InCmdList, InParameters);
     }
     else
     {

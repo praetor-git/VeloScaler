@@ -10,6 +10,7 @@
 
 #include <with_dx12/with_dx12.h>
 #include <misc/DeferredRelease.h>
+#include <dlssnr/DlssNr.h>
 
 using Microsoft::WRL::ComPtr;
 
@@ -529,6 +530,9 @@ bool IFeature_Dx11wDx12::Evaluate(ID3D11DeviceContext* InDeviceContext, NVSDK_NG
 
         LOG_DEBUG("Dispatch!!");
         dx12EvalResult = dx12Feature->Evaluate(cmdList, InParameters);
+
+        if (dx12EvalResult && Config::Instance()->DlssNrEnabled.value_or_default())
+            DlssNr::EvaluateAfterUpscale(cmdList, InParameters, Dx12CommandQueue);
 
     } while (false);
 

@@ -63,20 +63,23 @@ bool OS_Dx12::Dispatch(ID3D12GraphicsCommandList* InCmdList, ID3D12Resource* InR
     CreateShaderResourceView(_device, InResource, currentHeap.GetSrvCPU(0));
     CreateUnorderedAccessView(_device, OutResource, currentHeap.GetUavCPU(0), 0);
 
+    const auto inDesc = InResource->GetDesc();
+    const auto outDesc = OutResource->GetDesc();
+    const float srcW = static_cast<float>(inDesc.Width);
+    const float srcH = static_cast<float>(inDesc.Height);
+    const float dstW = static_cast<float>(outDesc.Width);
+    const float dstH = static_cast<float>(outDesc.Height);
+
     FsrEasuCon(fsr1Constants.const0, fsr1Constants.const1, fsr1Constants.const2, fsr1Constants.const3,
-               State::Instance().currentFeature->TargetWidth(), State::Instance().currentFeature->TargetHeight(),
-               State::Instance().currentFeature->TargetWidth(), State::Instance().currentFeature->TargetHeight(),
-               State::Instance().currentFeature->DisplayWidth(), State::Instance().currentFeature->DisplayHeight());
+               srcW, srcH, srcW, srcH, dstW, dstH);
 
     // EASU only upscales, downscaling stays on the shader's bilinear path
-    fsr1Constants.squaredRadius =
-        State::Instance().currentFeature->TargetWidth() < State::Instance().currentFeature->DisplayWidth() ? UINT32_MAX
-                                                                                                           : 0;
+    fsr1Constants.squaredRadius = inDesc.Width < outDesc.Width ? UINT32_MAX : 0;
 
-    constants.srcWidth = State::Instance().currentFeature->TargetWidth();
-    constants.srcHeight = State::Instance().currentFeature->TargetHeight();
-    constants.destWidth = State::Instance().currentFeature->DisplayWidth();
-    constants.destHeight = State::Instance().currentFeature->DisplayHeight();
+    constants.srcWidth = static_cast<uint32_t>(inDesc.Width);
+    constants.srcHeight = static_cast<uint32_t>(inDesc.Height);
+    constants.destWidth = static_cast<uint32_t>(outDesc.Width);
+    constants.destHeight = static_cast<uint32_t>(outDesc.Height);
 
     // fsr upscaling
     bool createdConstantsBuffer = false;
@@ -106,9 +109,8 @@ bool OS_Dx12::Dispatch(ID3D12GraphicsCommandList* InCmdList, ID3D12Resource* InR
     UINT dispatchWidth = 0;
     UINT dispatchHeight = 0;
 
-    dispatchWidth =
-        static_cast<UINT>((State::Instance().currentFeature->DisplayWidth() + InNumThreadsX - 1) / InNumThreadsX);
-    dispatchHeight = (State::Instance().currentFeature->DisplayHeight() + InNumThreadsY - 1) / InNumThreadsY;
+    dispatchWidth = static_cast<UINT>((outDesc.Width + InNumThreadsX - 1) / InNumThreadsX);
+    dispatchHeight = static_cast<UINT>((outDesc.Height + InNumThreadsY - 1) / InNumThreadsY);
 
     InCmdList->Dispatch(dispatchWidth, dispatchHeight, 1);
 
@@ -116,7 +118,12 @@ bool OS_Dx12::Dispatch(ID3D12GraphicsCommandList* InCmdList, ID3D12Resource* InR
 }
 
 OS_Dx12::OS_Dx12(std::string InName, ID3D12Device* InDevice, float InRatio)
-    : Shader_Dx12(InName, InDevice), _upsample(InRatio < 1.0f)
+    : OS_Dx12(std::move(InName), InDevice, InRatio < 1.0f, GetScalerForRatio(InRatio))
+{
+}
+
+OS_Dx12::OS_Dx12(std::string InName, ID3D12Device* InDevice, bool InUpsample, Scaler InScaler)
+    : Shader_Dx12(InName, InDevice), _upsample(InUpsample)
 {
     if (InDevice == nullptr)
     {
@@ -136,7 +143,7 @@ OS_Dx12::OS_Dx12(std::string InName, ID3D12Device* InDevice, float InRatio)
         return;
     }
 
-    const auto scaler = GetScalerForRatio(InRatio);
+    const auto scaler = InScaler;
     _useFsr1 = scaler == Scaler::FSR1;
 
     const void* csoData = nullptr;

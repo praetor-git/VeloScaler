@@ -327,6 +327,9 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="shaders\menu_blur\MenuBlur_Dx11.h" />
     <ClInclude Include="shaders\menu_blur\MenuBlur_Dx12.h" />
     <ClInclude Include="shaders\menu_blur\MenuBlur_Vk.h" />
+    <ClInclude Include="shaders\dlssnr\DlssNr_Vk.h" />
+    <ClInclude Include="dlssnr\DlssNrFeature_Vk.h" />
+    <ClInclude Include="dlssnr\DlssNr_ExposureScan.h" />
     <ClInclude Include="shaders\menu_blur\precompile\MenuBlur_Shader_Dx11.h" />
     <ClInclude Include="shaders\menu_blur\precompile\MenuBlur_Shader_Vk.h" />
     <ClInclude Include="shaders\menu_blur\precompile\MenuBlur_Shader.h" />
@@ -744,6 +747,12 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClCompile Include="shaders\menu_blur\MenuBlur_Dx11.cpp" />
     <ClCompile Include="shaders\menu_blur\MenuBlur_Dx12.cpp" />
     <ClCompile Include="shaders\menu_blur\MenuBlur_Vk.cpp" />
+    <ClCompile Include="shaders\dlssnr\DlssNr_Dx12.cpp" />
+    <ClCompile Include="shaders\dlssnr\DlssNr_Vk.cpp" />
+    <ClCompile Include="dlssnr\DlssNrFeature_Vk.cpp" />
+    <ClCompile Include="dlssnr\DlssNr_ExposureScan.cpp" />
+    <ClCompile Include="dlssnr\DlssNr_Proxy.cpp" />
+    <ClCompile Include="dlssnr\DlssNr_Menu.cpp" />
     <ClCompile Include="shaders\magnifier\Magnifier_Vk.cpp" />
     <ClCompile Include="shaders\output_scaling\OS_Vk.cpp" />
     <ClCompile Include="shaders\rcas\RCAS_Common.cpp" />

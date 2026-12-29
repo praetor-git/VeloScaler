@@ -224,6 +224,9 @@ class MenuCommon
     static void RenderMenuBox(RenderMenuContext& ctx, const MenuBox& box);
     static void RenderCustomTab(RenderMenuContext& ctx);
     static void RenderCustomTabSettings(RenderMenuContext& ctx);
+    static void RenderUpscalersTab(RenderMenuContext& ctx);
+    static void RenderDlss5Tab(RenderMenuContext& ctx);
+    static void ApplyKestrelThemePreset(const char* id);
     static void RenderStatusInfo(RenderMenuContext& ctx);
     static void RenderDetectedInfo(RenderMenuContext& ctx);
     static void RenderDetectedCard(RenderMenuContext& ctx);

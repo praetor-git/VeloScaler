@@ -409,6 +409,50 @@ class Config
     CustomOptional<int32_t> NetworkModel { 0 };
     CustomOptional<bool> CreateHeaps { true };
 
+    // --- DLSS 5 Neural Rendering (OptiScaler/dlssnr) --- removable as one block -----------------
+    CustomOptional<bool> DlssNrEnabled { false };
+    CustomOptional<int> DlssNrToggleKey { UnboundKey };
+    CustomOptional<uint32_t> DlssNrPreset { 0 };
+    CustomOptional<float> DlssNrIntensity { 1.0f };
+    CustomOptional<uint32_t> DlssNrStyle { 0 };
+    CustomOptional<float> DlssNrLocalStructure { 1.0f };
+    CustomOptional<float> DlssNrLocalTone { 1.0f };
+    CustomOptional<float> DlssNrSkinStructure { -1.0f };
+    CustomOptional<bool> DlssNrAutoMask { true };
+    CustomOptional<float> DlssNrTransferStrength { 1.0f };
+    CustomOptional<float> DlssNrColourStrength { 1.0f };
+    CustomOptional<uint32_t> DlssNrReversibleMode { 0 };
+    CustomOptional<bool> DlssNrApplyModel { true };
+    CustomOptional<bool> DlssNrHoldFrame { false };
+    CustomOptional<float> DlssNrMaxRatio { 2.0f };
+    CustomOptional<uint32_t> DlssNrTransfer { 1 };
+    CustomOptional<bool> DlssNrWhitePointFromExposure { true };
+    CustomOptional<bool> DlssNrProbeD3D11 { false };
+    CustomOptional<uint32_t> DlssNrDebugView { 0 };
+    CustomOptional<uint32_t> DlssNrCompare { 0 };
+    CustomOptional<float> DlssNrCompareSplit { 0.5f };
+    CustomOptional<float> DlssNrCompareZoom { 1.0f };
+    CustomOptional<bool> DlssNrCompareSwap { false };
+    CustomOptional<bool> DlssNrCompareTags { false };
+    CustomOptional<float> DlssNrTagScale { 1.5f };
+    CustomOptional<float> DlssNrWorkingScale { 1.0f };
+    CustomOptional<Scaler> DlssNrScalingDownscaler { Scaler::Lanczos3 };
+    CustomOptional<bool> DlssNrProxyProbe { false };
+    CustomOptional<bool> DlssNrUseProxy { false };
+    CustomOptional<bool> DlssNrScanExposure { false };
+    CustomOptional<uint32_t> DlssNrWhitePointSource { 1 };
+    CustomOptional<bool> DlssNrScanMeter { false };
+    CustomOptional<float> DlssNrScanAnchorValue { 0.0f };
+    CustomOptional<float> DlssNrScanAnchorWhitePoint { 0.0f };
+    CustomOptional<std::string> DlssNrScanAnchors { std::string() };
+    CustomOptional<bool> DlssNrScanInverted { false };
+    CustomOptional<float> DlssNrWhitePointTrim { 1.0f };
+    CustomOptional<float> DlssNrScanTrim { 1.0f };
+    CustomOptional<uint32_t> DlssNrPasses { 1 };
+    CustomOptional<bool> DlssNrAutoCapture { false };
+    CustomOptional<float> DlssNrWhitePointScale { 1.0f };
+    // --- end DLSS 5 Neural Rendering -------------------------------------------------------------
+
     // DLSS
     CustomOptional<bool> DLSSEnabled { true };
     CustomOptional<bool> RenderPresetOverride { false };
@@ -504,7 +548,9 @@ class Config
 
     // Menu
     CustomOptional<float, NoDefault> MenuScale;
+    CustomOptional<float, NoDefault> MenuWidth;  // Unscaled, no value means default Kestrel width (780)
     CustomOptional<float, NoDefault> MenuHeight; // Unscaled, no value means default height
+    CustomOptional<std::string> KestrelTheme { "graphite" };
     CustomOptional<bool, SoftDefault> OverlayMenu { true };
     CustomOptional<int> ShortcutKey { VK_INSERT };
     CustomOptional<bool> ExtendedLimits { false };
@@ -552,7 +598,7 @@ class Config
     CustomOptional<float> FpsOverlayShadowStrength { 0.4f };
     CustomOptional<uint32_t> FpsOverlayShadowColor { 0x000000 };
     CustomOptional<float> FpsOverlayRounding { 2.0f };
-    CustomOptional<float> MenuRounding { 2.0f };
+    CustomOptional<float> MenuRounding { 8.0f };
     CustomOptional<bool> UseHQFont { true };
     CustomOptional<bool> DisableSplash { false };
     CustomOptional<float> FontSize { 14.0f };
@@ -566,7 +612,7 @@ class Config
     CustomOptional<float> MenuBGColorR { 0.0f };
     CustomOptional<float> MenuBGColorG { 0.0f };
     CustomOptional<float> MenuBGColorB { 0.0f };
-    CustomOptional<float> MenuBGColorA { 0.93f };
+    CustomOptional<float> MenuBGColorA { 0.94f };
     CustomOptional<bool> MenuBlur { true };
     CustomOptional<float> MenuBlurStrength { 1.0f };
     CustomOptional<bool> CustomTabEnabled { true };

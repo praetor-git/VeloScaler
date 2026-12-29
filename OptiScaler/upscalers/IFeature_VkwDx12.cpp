@@ -13,6 +13,7 @@
 
 #include <misc/IdentifyGpu.h>
 #include <misc/DeferredRelease.h>
+#include <dlssnr/DlssNr.h>
 
 #include <magic_enum.hpp>
 #include <detours/detours.h>
@@ -2381,6 +2382,9 @@ bool IFeature_VkwDx12::Evaluate(VkCommandBuffer InCmdBuffer, NVSDK_NGX_Parameter
 
         LOG_DEBUG("Dispatch!!");
         dx12EvalResult = dx12Feature->Evaluate(cmdList, InParameters);
+
+        if (dx12EvalResult && Config::Instance()->DlssNrEnabled.value_or_default())
+            DlssNr::EvaluateAfterUpscale(cmdList, InParameters, Dx12CommandQueue);
 
     } while (false);
 
